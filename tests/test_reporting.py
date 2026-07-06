@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from io import BytesIO
+from zipfile import ZipFile
+
+from authz_tool.models import (
+    AccountRole,
+    ComparisonEvidence,
+    ReportMetadata,
+    RequestCandidate,
+    ResultStatus,
+    RiskLevel,
+    ScanResult,
+    TestMode,
+)
+from authz_tool.reporting import build_excel_report, build_pdf_report, build_word_report
+
+
+def sample_metadata() -> ReportMetadata:
+    return ReportMetadata(
+        title="Authorization Test Report",
+        target="https://example.test",
+        tester="Codex",
+        generated_at="2026-07-06 15:30",
+        mode=TestMode.BOTH,
+        notes="Authorized local validation only.",
+    )
+
+
+def sample_result() -> ScanResult:
+    candidate = RequestCandidate(
+        method="GET",
+        url="https://example.test/api/users/12345/orders?expand=permissions",
+        headers={
+            "Cookie": "sid=secret",
+            "Authorization": "Bearer secret",
+        },
+        body="token=secret",
+        name="Order access check",
+        source="manual",
+    )
+    evidence = ComparisonEvidence(
+        baseline_role=AccountRole.PEER_A,
+        replay_role=AccountRole.PEER_B,
+        baseline_status=200,
+        replay_status=200,
+        similarity=0.96,
+        baseline_length=1024,
+        replay_length=998,
+        summary="Peer account received similar order content.",
+    )
+    return ScanResult(
+        candidate=candidate,
+        status=ResultStatus.TESTED,
+        risk=RiskLevel.HIGH,
+        confidence=0.91,
+        evidence=[evidence],
+        recommendation="Enforce object ownership checks and retest with peer accounts.",
+        error="",
+        elapsed_ms=321,
+    )
+
+
+def assert_no_sensitive_values(blob: bytes) -> None:
+    for forbidden in (b"sid=secret", b"Bearer secret", b"token=secret"):
+        assert forbidden not in blob
+
+
+def xlsx_docx_text(blob: bytes) -> bytes:
+    with ZipFile(BytesIO(blob)) as archive:
+        return b"\n".join(archive.read(name) for name in archive.namelist())
+
+
+def test_build_excel_report_returns_xlsx_bytes_without_sensitive_values():
+    report = build_excel_report([sample_result()], sample_metadata())
+
+    assert report.startswith(b"PK")
+    assert_no_sensitive_values(report)
+    assert_no_sensitive_values(xlsx_docx_text(report))
+
+
+def test_build_word_report_returns_docx_bytes_without_sensitive_values():
+    report = build_word_report([sample_result()], sample_metadata())
+
+    assert report.startswith(b"PK")
+    assert_no_sensitive_values(report)
+    assert_no_sensitive_values(xlsx_docx_text(report))
+
+
+def test_build_pdf_report_returns_pdf_bytes_without_sensitive_values():
+    report = build_pdf_report([sample_result()], sample_metadata())
+
+    assert report.startswith(b"%PDF")
+    assert_no_sensitive_values(report)
