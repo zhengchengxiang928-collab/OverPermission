@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -109,7 +108,7 @@ class ScanConfig:
 class ProgressEvent:
     completed: int
     total: int
-    result: ScanResult | None
+    result: ScanResult
     elapsed_seconds: float
     eta_seconds: float
 
@@ -119,6 +118,6 @@ class ReportMetadata:
     title: str
     target: str
     tester: str
-    generated_at: datetime
+    generated_at: str
     mode: TestMode
     notes: str = ""

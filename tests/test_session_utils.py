@@ -1,6 +1,17 @@
+from typing import get_type_hints
+
 import pytest
 
-from authz_tool.models import AccountRole, AccountSession, TestMode
+from authz_tool.models import (
+    AccountRole,
+    AccountSession,
+    ProgressEvent,
+    ReportMetadata,
+    RequestCandidate,
+    ResultStatus,
+    ScanResult,
+    TestMode,
+)
 from authz_tool.session_utils import (
     missing_required_roles,
     parse_header_lines,
@@ -54,3 +65,27 @@ def test_redact_headers_hides_secrets():
         "X-Trace": "visible",
         "Set-Cookie": "<redacted>",
     }
+
+
+def test_progress_event_and_report_metadata_use_required_field_types():
+    candidate = RequestCandidate(method="GET", url="https://example.test/account")
+    result = ScanResult(candidate=candidate, status=ResultStatus.TESTED)
+    event = ProgressEvent(
+        completed=1,
+        total=1,
+        result=result,
+        elapsed_seconds=0.1,
+        eta_seconds=0.0,
+    )
+    metadata = ReportMetadata(
+        title="Authorization Test",
+        target="https://example.test",
+        tester="Codex",
+        generated_at="2026-07-06 15:30",
+        mode=TestMode.HORIZONTAL,
+    )
+
+    assert get_type_hints(ProgressEvent)["result"] is ScanResult
+    assert get_type_hints(ReportMetadata)["generated_at"] is str
+    assert event.result is result
+    assert metadata.generated_at == "2026-07-06 15:30"
