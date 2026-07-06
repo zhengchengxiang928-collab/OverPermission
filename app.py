@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -226,7 +227,8 @@ def _run_scan(
         allow_state_changing_replay=allow_state_changing,
     )
 
-    for event in Scanner().scan(candidates, config):
+    scan_candidates = _candidates_for_scan(candidates, allow_state_changing)
+    for event in Scanner().scan(scan_candidates, config):
         results.append(event.result)
         fraction = event.completed / event.total if event.total else 1
         progress_bar.progress(min(1.0, fraction))
@@ -341,6 +343,15 @@ def _dedupe_candidates(candidates: list[RequestCandidate]) -> list[RequestCandid
     for candidate in candidates:
         deduped.setdefault((candidate.method.upper(), candidate.url), candidate)
     return list(deduped.values())
+
+
+def _candidates_for_scan(
+    candidates: list[RequestCandidate],
+    allow_state_changing: bool,
+) -> list[RequestCandidate]:
+    if allow_state_changing:
+        return candidates
+    return [replace(candidate, replay_allowed=False) for candidate in candidates]
 
 
 def _is_valid_http_url(url: str) -> bool:
