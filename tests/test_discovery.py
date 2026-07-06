@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+from authz_tool.discovery import discover_from_html, discover_from_url
+
+
+def test_discover_from_html_extracts_same_origin_api_looking_urls() -> None:
+    html = """
+    <html>
+      <head>
+        <link href="/v1/openapi.json" rel="preload">
+        <script src="/api/app.js"></script>
+      </head>
+      <body>
+        <a href="/admin/users">admin</a>
+        <a href="https://evil.test/api/users">offsite</a>
+        <script>
+          const usersUrl = "/api/users?active=true";
+          fetch("https://example.test/v1/reports");
+          fetch("https://other.example.test/admin/secret");
+        </script>
+      </body>
+    </html>
+    """
+
+    candidates = discover_from_html("https://example.test/app/index.html", html)
+
+    assert [(candidate.method, candidate.url, candidate.source) for candidate in candidates] == [
+        ("GET", "https://example.test/v1/openapi.json", "crawl"),
+        ("GET", "https://example.test/api/app.js", "crawl"),
+        ("GET", "https://example.test/admin/users", "crawl"),
+        ("GET", "https://example.test/api/users?active=true", "crawl"),
+        ("GET", "https://example.test/v1/reports", "crawl"),
+    ]
+
+
+def test_discover_from_html_requires_valid_http_same_origin_base() -> None:
+    html = '<a href="/api/users">users</a><script>fetch("/admin/users")</script>'
+
+    assert discover_from_html("/local/path", html) == []
+    assert discover_from_html("file:///tmp/index.html", html) == []
+
+
+def test_discover_from_url_uses_fetcher_and_obeys_origin_limits_delay_and_dedup(monkeypatch) -> None:
+    fetched: list[tuple[str, dict[str, str] | None, float]] = []
+    sleeps: list[float] = []
+    pages = {
+        "https://example.test/": """
+            <a href="/docs">docs</a>
+            <a href="/admin/users">admin</a>
+            <script>fetch("/api/users")</script>
+        """,
+        "https://example.test/docs": """
+            <a href="/v1/reports">reports</a>
+            <a href="https://evil.test/admin">evil</a>
+            <script>fetch("/api/users")</script>
+        """,
+        "https://example.test/admin/users": '<a href="/api/ignored-by-max-pages">ignored</a>',
+    }
+
+    def fetcher(url: str, headers: dict[str, str] | None, timeout_seconds: float) -> str:
+        fetched.append((url, headers, timeout_seconds))
+        return pages[url]
+
+    monkeypatch.setattr("authz_tool.discovery.time.sleep", sleeps.append)
+
+    candidates = discover_from_url(
+        "https://example.test/",
+        headers={"Authorization": "Bearer test"},
+        max_pages=2,
+        delay_seconds=0.01,
+        timeout_seconds=3.5,
+        fetcher=fetcher,
+    )
+
+    assert fetched == [
+        ("https://example.test/", {"Authorization": "Bearer test"}, 3.5),
+        ("https://example.test/docs", {"Authorization": "Bearer test"}, 3.5),
+    ]
+    assert sleeps == [0.01]
+    assert [(candidate.method, candidate.url, candidate.source) for candidate in candidates] == [
+        ("GET", "https://example.test/admin/users", "crawl"),
+        ("GET", "https://example.test/api/users", "crawl"),
+        ("GET", "https://example.test/v1/reports", "crawl"),
+    ]
