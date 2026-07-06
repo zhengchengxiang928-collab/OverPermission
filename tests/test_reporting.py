@@ -109,10 +109,21 @@ def test_build_pdf_report_includes_required_section_structure():
     report = build_pdf_report([sample_result()], sample_metadata())
     text = reportlab_pdf_stream_text(report)
 
+    assert b"Authorization Test Report" in text
     assert b"Test Overview" in text
     assert b"Scope and Authorization Assumptions" in text
+    assert b"Findings and Details" in text
+    assert b"Recommendations and Retest Method" in text
     assert b"authorized account sessions" in text
     assert b"declared target" in text
     assert b"credential-bearing headers and bodies" in text
-    assert text.index(b"Test Overview") < text.index(b"Scope and Authorization Assumptions")
-    assert text.index(b"Scope and Authorization Assumptions") < text.index(b"Results")
+    sections = [
+        b"Authorization Test Report",
+        b"Test Overview",
+        b"Scope and Authorization Assumptions",
+        b"Results",
+        b"Findings and Details",
+        b"Recommendations and Retest Method",
+    ]
+    section_positions = [text.index(section) for section in sections]
+    assert section_positions == sorted(section_positions)
