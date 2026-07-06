@@ -110,13 +110,35 @@ def test_result_rows_and_details_use_safe_ui_values() -> None:
     assert "error-secret" not in details["error"]
 
 
-def test_candidate_sources_merge_discovery_from_session_state() -> None:
+def test_candidate_sources_merge_discovery_for_current_target_from_session_state() -> None:
     sys.modules.pop("app", None)
     app = importlib.import_module("app")
     manual = RequestCandidate(method="GET", url="https://example.test/manual")
     discovered = RequestCandidate(method="GET", url="https://example.test/discovered?token=secret")
-    session_state = {"discovered_candidates": [discovered]}
+    session_state = {
+        "discovery_result": {
+            "target_url": "https://example.test",
+            "candidates": [discovered],
+        }
+    }
 
-    merged = app._merge_candidate_sources([manual], session_state)
+    merged = app._merge_candidate_sources([manual], session_state, " https://example.test ")
 
     assert merged == [manual, discovered]
+
+
+def test_candidate_sources_ignore_stale_discovery_after_target_changes() -> None:
+    sys.modules.pop("app", None)
+    app = importlib.import_module("app")
+    manual = RequestCandidate(method="GET", url="https://other.test/manual")
+    discovered = RequestCandidate(method="GET", url="https://example.test/discovered")
+    session_state = {
+        "discovery_result": {
+            "target_url": "https://example.test",
+            "candidates": [discovered],
+        }
+    }
+
+    merged = app._merge_candidate_sources([manual], session_state, "https://other.test")
+
+    assert merged == [manual]

@@ -206,29 +206,35 @@ def _candidate_inputs(
                 with col_clear:
                     clear_discovery = st.button("清空发现结果")
                 if clear_discovery:
+                    st.session_state.pop("discovery_result", None)
                     st.session_state["discovered_candidates"] = []
                     st.info("已清空同域发现结果。")
                 if run_discovery:
                     try:
+                        normalized_target_url = target_url.strip()
                         headers = dict(accounts[0].headers) if accounts else None
                         discovered = discover_from_url(
-                            target_url.strip(),
+                            normalized_target_url,
                             headers=headers,
                             max_pages=int(max_pages),
                             delay_seconds=float(crawl_delay),
                             timeout_seconds=float(timeout_seconds),
                         )
-                        st.session_state["discovered_candidates"] = discovered
+                        st.session_state["discovery_result"] = {
+                            "target_url": normalized_target_url,
+                            "candidates": discovered,
+                        }
+                        st.session_state["discovered_candidates"] = []
                         st.info(f"发现 {len(discovered)} 个同域只读候选接口。")
                     except Exception as exc:
                         st.error(f"同域发现失败：{_safe_ui_text(exc)}")
-                discovered_count = len(_session_discovered_candidates(st.session_state))
+                discovered_count = len(_session_discovered_candidates(st.session_state, target_url))
                 if discovered_count:
                     st.caption(f"已保存同域发现候选：{discovered_count} 个。")
             else:
                 st.info("填写有效目标 URL 后才能启用同域发现。")
 
-    deduped = _dedupe_candidates(_merge_candidate_sources(candidates, st.session_state))
+    deduped = _dedupe_candidates(_merge_candidate_sources(candidates, st.session_state, target_url))
     st.caption(f"当前候选接口：{len(deduped)} 个")
     return CandidateInputResult(deduped)
 
@@ -402,12 +408,19 @@ def _safe_result_detail(result: ScanResult) -> dict[str, Any]:
 def _merge_candidate_sources(
     candidates: list[RequestCandidate],
     session_state: Any,
+    target_url: str,
 ) -> list[RequestCandidate]:
-    return [*candidates, *_session_discovered_candidates(session_state)]
+    return [*candidates, *_session_discovered_candidates(session_state, target_url)]
 
 
-def _session_discovered_candidates(session_state: Any) -> list[RequestCandidate]:
-    discovered = session_state.get("discovered_candidates", [])
+def _session_discovered_candidates(session_state: Any, target_url: str) -> list[RequestCandidate]:
+    discovery_result = session_state.get("discovery_result", {})
+    if not isinstance(discovery_result, dict):
+        return []
+    if discovery_result.get("target_url") != target_url.strip():
+        return []
+
+    discovered = discovery_result.get("candidates", [])
     return list(discovered) if discovered else []
 
 
