@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime
+import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 import pandas as pd
 import streamlit as st
@@ -44,6 +45,50 @@ ROLE_INPUTS = {
         ("high_priv", AccountRole.HIGH_PRIV),
     ),
 }
+UI_SENSITIVE_KEYS = {
+    "api_key",
+    "apikey",
+    "auth",
+    "authorization",
+    "cookie",
+    "csrf",
+    "key",
+    "password",
+    "passwd",
+    "proxy-authorization",
+    "secret",
+    "set-cookie",
+    "sid",
+    "sig",
+    "signature",
+    "session",
+    "sessionid",
+    "token",
+    "xsrf",
+}
+UI_SENSITIVE_KEY_PARTS = {
+    "api",
+    "auth",
+    "authorization",
+    "cookie",
+    "csrf",
+    "passwd",
+    "password",
+    "secret",
+    "session",
+    "sessionid",
+    "sid",
+    "sig",
+    "signature",
+    "token",
+    "xsrf",
+}
+UI_SENSITIVE_HEADER_PATTERN = re.compile(
+    r"(?i)\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\s*:\s*"
+    r".*?(?=(?:[;\r\n]\s*(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie)\s*:)|[\r\n]|$)"
+)
+UI_SENSITIVE_KEY_VALUE_PATTERN = re.compile(r"(?i)\b([A-Za-z][A-Za-z0-9_-]*)=([^;\s&]+)")
+UI_BEARER_PATTERN = re.compile(r"(?i)\bBearer\s+\S+")
 
 
 def main() -> None:
@@ -155,23 +200,35 @@ def _candidate_inputs(
         crawl_delay = st.number_input("抓取间隔（秒）", min_value=0.0, max_value=10.0, value=0.5, step=0.1)
         if enable_discovery:
             if _is_valid_http_url(target_url):
-                try:
-                    headers = dict(accounts[0].headers) if accounts else None
-                    discovered = discover_from_url(
-                        target_url.strip(),
-                        headers=headers,
-                        max_pages=int(max_pages),
-                        delay_seconds=float(crawl_delay),
-                        timeout_seconds=float(timeout_seconds),
-                    )
-                    candidates.extend(discovered)
-                    st.info(f"发现 {len(discovered)} 个同域只读候选接口。")
-                except Exception as exc:
-                    st.error(f"同域发现失败：{exc}")
+                col_run, col_clear = st.columns(2)
+                with col_run:
+                    run_discovery = st.button("运行同域发现")
+                with col_clear:
+                    clear_discovery = st.button("清空发现结果")
+                if clear_discovery:
+                    st.session_state["discovered_candidates"] = []
+                    st.info("已清空同域发现结果。")
+                if run_discovery:
+                    try:
+                        headers = dict(accounts[0].headers) if accounts else None
+                        discovered = discover_from_url(
+                            target_url.strip(),
+                            headers=headers,
+                            max_pages=int(max_pages),
+                            delay_seconds=float(crawl_delay),
+                            timeout_seconds=float(timeout_seconds),
+                        )
+                        st.session_state["discovered_candidates"] = discovered
+                        st.info(f"发现 {len(discovered)} 个同域只读候选接口。")
+                    except Exception as exc:
+                        st.error(f"同域发现失败：{_safe_ui_text(exc)}")
+                discovered_count = len(_session_discovered_candidates(st.session_state))
+                if discovered_count:
+                    st.caption(f"已保存同域发现候选：{discovered_count} 个。")
             else:
                 st.info("填写有效目标 URL 后才能启用同域发现。")
 
-    deduped = _dedupe_candidates(candidates)
+    deduped = _dedupe_candidates(_merge_candidate_sources(candidates, st.session_state))
     st.caption(f"当前候选接口：{len(deduped)} 个")
     return CandidateInputResult(deduped)
 
@@ -251,16 +308,7 @@ def _render_results(results: list[ScanResult]) -> None:
     st.markdown("#### 选择/查看详情")
     result = results[selected_index]
     st.write(
-        {
-            "method": result.candidate.method.upper(),
-            "url": result.candidate.url,
-            "status": _value(result.status),
-            "risk": _value(result.risk),
-            "confidence": f"{result.confidence:.0%}" if result.confidence <= 1 else f"{result.confidence:.2f}",
-            "evidence": [evidence.summary for evidence in result.evidence],
-            "recommendation": result.recommendation,
-            "error": result.error,
-        }
+        _safe_result_detail(result)
     )
 
 
@@ -328,7 +376,7 @@ def _result_rows(results: list[ScanResult]) -> list[dict[str, Any]]:
             {
                 "ID": f"AUTHZ-{index:03d}",
                 "Method": result.candidate.method.upper(),
-                "URL": result.candidate.url,
+                "URL": _safe_ui_url(result.candidate.url),
                 "Status": _value(result.status),
                 "Risk": _value(result.risk),
                 "Confidence": f"{result.confidence:.0%}" if result.confidence <= 1 else f"{result.confidence:.2f}",
@@ -336,6 +384,31 @@ def _result_rows(results: list[ScanResult]) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _safe_result_detail(result: ScanResult) -> dict[str, Any]:
+    return {
+        "method": result.candidate.method.upper(),
+        "url": _safe_ui_url(result.candidate.url),
+        "status": _value(result.status),
+        "risk": _value(result.risk),
+        "confidence": f"{result.confidence:.0%}" if result.confidence <= 1 else f"{result.confidence:.2f}",
+        "evidence": [_safe_ui_text(evidence.summary) for evidence in result.evidence],
+        "recommendation": _safe_ui_text(result.recommendation),
+        "error": _safe_ui_text(result.error),
+    }
+
+
+def _merge_candidate_sources(
+    candidates: list[RequestCandidate],
+    session_state: Any,
+) -> list[RequestCandidate]:
+    return [*candidates, *_session_discovered_candidates(session_state)]
+
+
+def _session_discovered_candidates(session_state: Any) -> list[RequestCandidate]:
+    discovered = session_state.get("discovered_candidates", [])
+    return list(discovered) if discovered else []
 
 
 def _dedupe_candidates(candidates: list[RequestCandidate]) -> list[RequestCandidate]:
@@ -357,6 +430,49 @@ def _candidates_for_scan(
 def _is_valid_http_url(url: str) -> bool:
     parsed = urlparse(url.strip())
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
+def _safe_ui_url(url: Any) -> str:
+    text = _safe_ui_text(url)
+    parts = urlsplit(text)
+    if not parts.query:
+        return text
+
+    query = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        safe_value = "<redacted>" if _is_ui_sensitive_key(key) else value
+        query.append((key, safe_value))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+def _safe_ui_text(value: Any) -> str:
+    text = "" if value is None else str(value)
+    text = UI_SENSITIVE_HEADER_PATTERN.sub(_redacted_ui_header, text)
+    text = UI_SENSITIVE_KEY_VALUE_PATTERN.sub(_redacted_ui_key_value, text)
+    return UI_BEARER_PATTERN.sub("Bearer <redacted>", text)
+
+
+def _is_ui_sensitive_key(key: str) -> bool:
+    normalized = key.strip().lower()
+    compact = re.sub(r"[^a-z0-9]+", "", normalized)
+    if normalized in UI_SENSITIVE_KEYS or compact in UI_SENSITIVE_KEYS:
+        return True
+
+    parts = [part for part in re.split(r"[^a-z0-9]+", normalized) if part]
+    if "api" in parts and "key" in parts:
+        return True
+    return any(part in UI_SENSITIVE_KEY_PARTS for part in parts)
+
+
+def _redacted_ui_header(match: re.Match[str]) -> str:
+    return f"{match.group(1)}: <redacted>"
+
+
+def _redacted_ui_key_value(match: re.Match[str]) -> str:
+    key = match.group(1)
+    if _is_ui_sensitive_key(key):
+        return f"{key}=<redacted>"
+    return match.group(0)
 
 
 def _value(value: Any) -> str:
