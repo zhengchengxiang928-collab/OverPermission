@@ -1,0 +1,24 @@
+[project]
+name = "authz-testing-tool"
+version = "0.1.0"
+description = "Local Streamlit tool for authorized horizontal and vertical authorization testing."
+requires-python = ">=3.11"
+dependencies = [
+  "streamlit>=1.36",
+  "requests>=2.32",
+  "beautifulsoup4>=4.12",
+  "pandas>=2.2",
+  "openpyxl>=3.1",
+  "python-docx>=1.1",
+  "reportlab>=4.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
