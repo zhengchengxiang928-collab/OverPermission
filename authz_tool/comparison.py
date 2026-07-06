@@ -108,11 +108,12 @@ def _has_different_identity_values(left: str, right: str) -> bool:
 
 def _has_different_identity_at_same_shape(left: Any, right: Any) -> bool:
     if isinstance(left, dict) and isinstance(right, dict):
+        right_by_lower_key = {key.lower(): child for key, child in right.items()}
         for key, left_child in left.items():
             normalized_key = key.lower()
-            if normalized_key not in _IDENTITY_KEYS or key not in right:
+            if normalized_key not in _IDENTITY_KEYS or normalized_key not in right_by_lower_key:
                 continue
-            right_child = right[key]
+            right_child = right_by_lower_key[normalized_key]
             if _is_scalar(left_child) and _is_scalar(right_child) and left_child != right_child:
                 return True
 

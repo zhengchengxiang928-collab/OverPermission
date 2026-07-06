@@ -22,9 +22,19 @@ def test_similarity_score_is_low_for_different_identity_values():
     assert similarity_score('{"id":123,"name":"alice"}', '{"id":456,"name":"alice"}') < 0.70
 
 
+def test_similarity_score_is_low_for_case_insensitive_identity_key_values():
+    assert similarity_score('{"Id":123}', '{"id":456}') < 0.70
+
+
 def test_similarity_score_is_low_for_nested_identity_values():
     left = '{"data":{"id":123,"name":"alice"}}'
     right = '{"data":{"id":456,"name":"alice"}}'
+    assert similarity_score(left, right) < 0.70
+
+
+def test_similarity_score_is_low_for_nested_case_insensitive_identity_key_values():
+    left = '{"data":{"Id":123}}'
+    right = '{"data":{"id":456}}'
     assert similarity_score(left, right) < 0.70
 
 
