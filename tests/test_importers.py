@@ -41,3 +41,16 @@ def test_import_har_filters_to_same_origin():
     })
     candidates = import_har(raw, base_url="https://example.test")
     assert [c.url for c in candidates] == ["https://example.test/api/me"]
+
+
+def test_import_har_excludes_cross_scheme_same_host():
+    raw = json.dumps({
+        "log": {
+            "entries": [
+                {"request": {"method": "GET", "url": "https://example.test/api/me", "headers": []}},
+                {"request": {"method": "GET", "url": "http://example.test/api/insecure", "headers": []}},
+            ]
+        }
+    })
+    candidates = import_har(raw, base_url="https://example.test")
+    assert [c.url for c in candidates] == ["https://example.test/api/me"]

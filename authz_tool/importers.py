@@ -148,5 +148,6 @@ def _same_origin(url: str, base_url: str | None) -> bool:
     return (
         parsed_url.scheme in {"http", "https"}
         and parsed_base.scheme in {"http", "https"}
+        and parsed_url.scheme == parsed_base.scheme
         and parsed_url.netloc == parsed_base.netloc
     )
