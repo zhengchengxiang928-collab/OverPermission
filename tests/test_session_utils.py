@@ -9,6 +9,7 @@ from authz_tool.models import (
     ReportMetadata,
     RequestCandidate,
     ResultStatus,
+    ScanConfig,
     ScanResult,
     TestMode,
 )
@@ -58,13 +59,45 @@ def test_redact_headers_hides_secrets():
         "Authorization": "Bearer token",
         "X-Trace": "visible",
         "Set-Cookie": "sid=def",
+        " Proxy-Authorization ": "Basic abc",
     }
     assert redact_headers(headers) == {
         "Cookie": "<redacted>",
         "Authorization": "<redacted>",
         "X-Trace": "visible",
         "Set-Cookie": "<redacted>",
+        " Proxy-Authorization ": "<redacted>",
     }
+
+
+def test_account_session_headers_are_immutable_after_construction():
+    headers = {"Cookie": "sid=secret"}
+    account_session = AccountSession(
+        label="peer",
+        role=AccountRole.PEER_A,
+        headers=headers,
+    )
+
+    headers["Cookie"] = "sid=changed"
+
+    assert account_session.headers["Cookie"] == "sid=secret"
+    with pytest.raises(TypeError):
+        account_session.headers["Cookie"] = "sid=changed"
+
+
+def test_scan_config_accounts_are_immutable_after_construction():
+    peer = account(AccountRole.PEER_A)
+    accounts = [peer]
+    config = ScanConfig(
+        target_url="https://example.test",
+        mode=TestMode.HORIZONTAL,
+        accounts=accounts,
+    )
+
+    accounts.append(account(AccountRole.PEER_B))
+
+    assert config.accounts == (peer,)
+    assert isinstance(config.accounts, tuple)
 
 
 def test_progress_event_and_report_metadata_use_required_field_types():

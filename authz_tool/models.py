@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
+from types import MappingProxyType
 
 
 JsonDict = dict[str, Any]
@@ -42,27 +44,36 @@ class ResultStatus(str, Enum):
 class AccountSession:
     label: str
     role: AccountRole
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: Mapping[str, str] = field(default_factory=dict)
     enabled: bool = True
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
 
 
 @dataclass(frozen=True)
 class RequestCandidate:
     method: str
     url: str
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: Mapping[str, str] = field(default_factory=dict)
     body: str | None = None
     name: str = ""
     source: str = "manual"
     replay_allowed: bool = False
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
+
 
 @dataclass(frozen=True)
 class ResponseRecord:
     status_code: int
-    headers: dict[str, str]
+    headers: Mapping[str, str]
     text: str
     elapsed_ms: int = 0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
 
     @property
     def content_length(self) -> int:
@@ -97,11 +108,14 @@ class ScanResult:
 class ScanConfig:
     target_url: str
     mode: TestMode
-    accounts: list[AccountSession]
+    accounts: tuple[AccountSession, ...]
     timeout_seconds: float = 10.0
     allow_state_changing_replay: bool = False
     max_crawl_pages: int = 20
     crawl_delay_seconds: float = 0.5
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "accounts", tuple(self.accounts))
 
 
 @dataclass(frozen=True)

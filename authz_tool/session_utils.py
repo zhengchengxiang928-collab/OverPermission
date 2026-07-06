@@ -3,7 +3,14 @@ from __future__ import annotations
 from authz_tool.models import AccountRole, AccountSession, TestMode
 
 
-SENSITIVE_HEADER_NAMES = {"authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token"}
+SENSITIVE_HEADER_NAMES = {
+    "authorization",
+    "cookie",
+    "proxy-authorization",
+    "set-cookie",
+    "x-api-key",
+    "x-auth-token",
+}
 
 
 def parse_header_lines(raw: str) -> dict[str, str]:
@@ -25,7 +32,7 @@ def parse_header_lines(raw: str) -> dict[str, str]:
 
 def redact_headers(headers: dict[str, str]) -> dict[str, str]:
     return {
-        name: "<redacted>" if name.lower() in SENSITIVE_HEADER_NAMES else value
+        name: "<redacted>" if name.strip().lower() in SENSITIVE_HEADER_NAMES else value
         for name, value in headers.items()
     }
 
