@@ -103,21 +103,36 @@ def _has_different_identity_values(left: str, right: str) -> bool:
     except json.JSONDecodeError:
         return False
 
-    if not isinstance(left_json, dict) or not isinstance(right_json, dict):
-        return False
-
-    left_values = _identity_values(left_json)
-    right_values = _identity_values(right_json)
-    shared_keys = left_values.keys() & right_values.keys()
-    return any(left_values[key] != right_values[key] for key in shared_keys)
+    return _has_different_identity_at_same_shape(left_json, right_json)
 
 
-def _identity_values(value: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key.lower(): child
-        for key, child in value.items()
-        if key.lower() in _IDENTITY_KEYS
-    }
+def _has_different_identity_at_same_shape(left: Any, right: Any) -> bool:
+    if isinstance(left, dict) and isinstance(right, dict):
+        for key, left_child in left.items():
+            normalized_key = key.lower()
+            if normalized_key not in _IDENTITY_KEYS or key not in right:
+                continue
+            right_child = right[key]
+            if _is_scalar(left_child) and _is_scalar(right_child) and left_child != right_child:
+                return True
+
+        shared_keys = left.keys() & right.keys()
+        return any(
+            _has_different_identity_at_same_shape(left[key], right[key])
+            for key in shared_keys
+        )
+
+    if isinstance(left, list) and isinstance(right, list):
+        return any(
+            _has_different_identity_at_same_shape(left_item, right_item)
+            for left_item, right_item in zip(left, right)
+        )
+
+    return False
+
+
+def _is_scalar(value: Any) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
 
 
 def _looks_object_specific(url: str) -> bool:

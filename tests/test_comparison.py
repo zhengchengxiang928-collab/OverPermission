@@ -22,6 +22,18 @@ def test_similarity_score_is_low_for_different_identity_values():
     assert similarity_score('{"id":123,"name":"alice"}', '{"id":456,"name":"alice"}') < 0.70
 
 
+def test_similarity_score_is_low_for_nested_identity_values():
+    left = '{"data":{"id":123,"name":"alice"}}'
+    right = '{"data":{"id":456,"name":"alice"}}'
+    assert similarity_score(left, right) < 0.70
+
+
+def test_similarity_score_is_low_for_list_item_identity_values():
+    left = '[{"id":123,"name":"alice"}]'
+    right = '[{"id":456,"name":"alice"}]'
+    assert similarity_score(left, right) < 0.70
+
+
 def test_similarity_score_keeps_business_date_values():
     left = '{"id":1,"date":"2026-07-06"}'
     right = '{"id":1,"date":"2026-07-07"}'
