@@ -82,3 +82,47 @@ def test_discover_from_url_uses_fetcher_and_obeys_origin_limits_delay_and_dedup(
         ("GET", "https://example.test/api/users", "crawl"),
         ("GET", "https://example.test/v1/reports", "crawl"),
     ]
+
+
+def test_discover_from_url_default_fetcher_uses_requests_get_and_raises(monkeypatch) -> None:
+    calls: list[tuple[str, dict[str, str] | None, float]] = []
+    raised = False
+
+    class FakeResponse:
+        text = '<script>fetch("/api/users")</script>'
+
+        def raise_for_status(self) -> None:
+            nonlocal raised
+            raised = True
+
+    def fake_get(url: str, headers: dict[str, str] | None, timeout: float) -> FakeResponse:
+        calls.append((url, headers, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr("authz_tool.discovery.requests.get", fake_get)
+
+    candidates = discover_from_url(
+        "https://example.test/",
+        headers={"Authorization": "Bearer test"},
+        max_pages=1,
+        delay_seconds=0.0,
+        timeout_seconds=3.5,
+    )
+
+    assert calls == [("https://example.test/", {"Authorization": "Bearer test"}, 3.5)]
+    assert raised is True
+    assert [(candidate.method, candidate.url, candidate.source) for candidate in candidates] == [
+        ("GET", "https://example.test/api/users", "crawl"),
+    ]
+
+
+def test_discover_from_url_rejects_invalid_start_url_before_fetching() -> None:
+    fetched: list[str] = []
+
+    def fetcher(url: str, headers: dict[str, str] | None, timeout_seconds: float) -> str:
+        fetched.append(url)
+        return '<script>fetch("/api/users")</script>'
+
+    assert discover_from_url("/local/path", fetcher=fetcher) == []
+    assert discover_from_url("file:///tmp/index.html", fetcher=fetcher) == []
+    assert fetched == []
