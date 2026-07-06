@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from authz_tool.models import AccountRole, AccountSession, TestMode
 
 
@@ -37,7 +39,7 @@ def redact_headers(headers: dict[str, str]) -> dict[str, str]:
     }
 
 
-def missing_required_roles(mode: TestMode, accounts: list[AccountSession]) -> list[AccountRole]:
+def missing_required_roles(mode: TestMode, accounts: Sequence[AccountSession]) -> list[AccountRole]:
     required_roles = {
         TestMode.HORIZONTAL: [AccountRole.PEER_A, AccountRole.PEER_B],
         TestMode.VERTICAL: [AccountRole.LOW_PRIV, AccountRole.HIGH_PRIV],

@@ -4,10 +4,27 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
-from types import MappingProxyType
 
 
 JsonDict = dict[str, Any]
+
+
+class _FrozenHeaders(Mapping[str, str]):
+    def __init__(self, headers: Mapping[str, str]) -> None:
+        self._items = tuple(dict(headers).items())
+        self._headers = dict(self._items)
+
+    def __getitem__(self, key: str) -> str:
+        return self._headers[key]
+
+    def __iter__(self):
+        return iter(self._headers)
+
+    def __len__(self) -> int:
+        return len(self._headers)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, str]:
+        return dict(self._items)
 
 
 class TestMode(str, Enum):
@@ -48,7 +65,7 @@ class AccountSession:
     enabled: bool = True
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
+        object.__setattr__(self, "headers", _FrozenHeaders(self.headers))
 
 
 @dataclass(frozen=True)
@@ -62,7 +79,7 @@ class RequestCandidate:
     replay_allowed: bool = False
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
+        object.__setattr__(self, "headers", _FrozenHeaders(self.headers))
 
 
 @dataclass(frozen=True)
@@ -73,7 +90,7 @@ class ResponseRecord:
     elapsed_ms: int = 0
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
+        object.__setattr__(self, "headers", _FrozenHeaders(self.headers))
 
     @property
     def content_length(self) -> int:

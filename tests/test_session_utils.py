@@ -1,4 +1,6 @@
-from typing import get_type_hints
+from collections.abc import Sequence
+from dataclasses import asdict
+from typing import get_origin, get_type_hints
 
 import pytest
 
@@ -26,6 +28,13 @@ def account(role: AccountRole) -> AccountSession:
 
 def test_horizontal_requires_peer_accounts():
     missing = missing_required_roles(TestMode.HORIZONTAL, [account(AccountRole.PEER_A)])
+    assert missing == [AccountRole.PEER_B]
+
+
+def test_horizontal_accepts_tuple_accounts():
+    missing = missing_required_roles(TestMode.HORIZONTAL, (account(AccountRole.PEER_A),))
+
+    assert get_origin(get_type_hints(missing_required_roles)["accounts"]) is Sequence
     assert missing == [AccountRole.PEER_B]
 
 
@@ -83,6 +92,19 @@ def test_account_session_headers_are_immutable_after_construction():
     assert account_session.headers["Cookie"] == "sid=secret"
     with pytest.raises(TypeError):
         account_session.headers["Cookie"] = "sid=changed"
+
+
+def test_account_session_headers_asdict_returns_plain_dict():
+    account_session = AccountSession(
+        label="peer",
+        role=AccountRole.PEER_A,
+        headers={"Cookie": "sid=secret"},
+    )
+
+    serialized = asdict(account_session)
+
+    assert serialized["headers"] == {"Cookie": "sid=secret"}
+    assert type(serialized["headers"]) is dict
 
 
 def test_scan_config_accounts_are_immutable_after_construction():
