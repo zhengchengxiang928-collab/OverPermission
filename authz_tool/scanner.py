@@ -111,6 +111,7 @@ class Scanner:
                     started,
                 )
 
+            self._validate_required_accounts(config)
             evidence = self._evidence_for_mode(candidate, config)
             return self._with_elapsed(self._result_from_evidence(candidate, evidence), started)
         except Exception as exc:
@@ -236,6 +237,21 @@ class Scanner:
             if account.role == role and account.enabled:
                 return account
         raise ValueError(f"Missing enabled account for role: {role.value}")
+
+    def _validate_required_accounts(self, config: ScanConfig) -> None:
+        enabled_roles = {account.role for account in config.accounts if account.enabled}
+        for role in self._required_roles(config.mode):
+            if role not in enabled_roles:
+                raise ValueError(f"Missing enabled account for role: {role.value}")
+
+    def _required_roles(self, mode: TestMode) -> tuple[AccountRole, ...]:
+        if mode == TestMode.HORIZONTAL:
+            return (AccountRole.PEER_A, AccountRole.PEER_B)
+        if mode == TestMode.VERTICAL:
+            return (AccountRole.HIGH_PRIV, AccountRole.LOW_PRIV)
+        if mode == TestMode.BOTH:
+            return (AccountRole.PEER_A, AccountRole.PEER_B, AccountRole.HIGH_PRIV)
+        raise ValueError(f"Unsupported scan mode: {mode}")
 
     def _should_skip_state_changing(
         self,

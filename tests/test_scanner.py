@@ -91,3 +91,24 @@ def test_combined_emits_one_result_with_two_evidence_items():
     result = list(scanner.scan([candidate], config))[0].result
     assert result.status == ResultStatus.TESTED
     assert len(result.evidence) == 2
+
+
+def test_combined_missing_high_priv_errors_without_requests():
+    candidate = RequestCandidate(method="GET", url="https://example.test/api/users/123")
+    transport = FakeTransport(
+        [
+            ResponseRecord(200, {}, '{"id":123,"name":"alice"}'),
+            ResponseRecord(200, {}, '{"id":123,"name":"alice"}'),
+        ]
+    )
+    scanner = Scanner(transport)
+    config = ScanConfig(
+        target_url="https://example.test",
+        mode=TestMode.BOTH,
+        accounts=[account(AccountRole.PEER_A), account(AccountRole.PEER_B)],
+    )
+    result = list(scanner.scan([candidate], config))[0].result
+    assert result.status == ResultStatus.ERROR
+    assert result.risk == RiskLevel.INFO
+    assert "high_priv" in result.error
+    assert transport.calls == []
