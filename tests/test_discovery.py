@@ -85,7 +85,7 @@ def test_discover_from_url_uses_fetcher_and_obeys_origin_limits_delay_and_dedup(
 
 
 def test_discover_from_url_default_fetcher_uses_requests_get_and_raises(monkeypatch) -> None:
-    calls: list[tuple[str, dict[str, str] | None, float]] = []
+    calls: list[tuple[str, dict[str, str] | None, float, bool]] = []
     raised = False
 
     class FakeResponse:
@@ -95,8 +95,13 @@ def test_discover_from_url_default_fetcher_uses_requests_get_and_raises(monkeypa
             nonlocal raised
             raised = True
 
-    def fake_get(url: str, headers: dict[str, str] | None, timeout: float) -> FakeResponse:
-        calls.append((url, headers, timeout))
+    def fake_get(
+        url: str,
+        headers: dict[str, str] | None,
+        timeout: float,
+        allow_redirects: bool,
+    ) -> FakeResponse:
+        calls.append((url, headers, timeout, allow_redirects))
         return FakeResponse()
 
     monkeypatch.setattr("authz_tool.discovery.requests.get", fake_get)
@@ -109,11 +114,44 @@ def test_discover_from_url_default_fetcher_uses_requests_get_and_raises(monkeypa
         timeout_seconds=3.5,
     )
 
-    assert calls == [("https://example.test/", {"Authorization": "Bearer test"}, 3.5)]
+    assert calls == [("https://example.test/", {"Authorization": "Bearer test"}, 3.5, False)]
     assert raised is True
     assert [(candidate.method, candidate.url, candidate.source) for candidate in candidates] == [
         ("GET", "https://example.test/api/users", "crawl"),
     ]
+
+
+def test_discover_from_url_default_fetcher_does_not_follow_redirects(monkeypatch) -> None:
+    calls: list[tuple[str, bool]] = []
+
+    class FakeResponse:
+        status_code = 302
+        text = "302 Found"
+
+        def raise_for_status(self) -> None:
+            return None
+
+    def fake_get(
+        url: str,
+        headers: dict[str, str] | None,
+        timeout: float,
+        allow_redirects: bool,
+    ) -> FakeResponse:
+        calls.append((url, allow_redirects))
+        return FakeResponse()
+
+    monkeypatch.setattr("authz_tool.discovery.requests.get", fake_get)
+
+    candidates = discover_from_url(
+        "https://example.test/",
+        headers={"Authorization": "Bearer test"},
+        max_pages=1,
+        delay_seconds=0.0,
+        timeout_seconds=3.5,
+    )
+
+    assert calls == [("https://example.test/", False)]
+    assert candidates == []
 
 
 def test_discover_from_url_rejects_invalid_start_url_before_fetching() -> None:

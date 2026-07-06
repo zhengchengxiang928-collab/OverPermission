@@ -82,7 +82,7 @@ def discover_from_url(
 
 
 def _default_fetcher(url: str, headers: dict[str, str] | None, timeout_seconds: float) -> str:
-    response = requests.get(url, headers=headers, timeout=timeout_seconds)
+    response = requests.get(url, headers=headers, timeout=timeout_seconds, allow_redirects=False)
     response.raise_for_status()
     return response.text
 
