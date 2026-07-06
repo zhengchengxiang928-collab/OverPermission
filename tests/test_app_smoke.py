@@ -142,3 +142,38 @@ def test_candidate_sources_ignore_stale_discovery_after_target_changes() -> None
     merged = app._merge_candidate_sources([manual], session_state, "https://other.test")
 
     assert merged == [manual]
+
+
+def test_scope_candidates_keeps_only_target_origin_http_candidates() -> None:
+    sys.modules.pop("app", None)
+    app = importlib.import_module("app")
+    in_scope = RequestCandidate(method="GET", url="https://authorized.test/api?page=1")
+    other_host = RequestCandidate(method="GET", url="https://unrelated.test/api")
+    other_scheme = RequestCandidate(method="GET", url="http://authorized.test/api")
+    non_http = RequestCandidate(method="GET", url="ftp://authorized.test/api")
+
+    accepted, rejected = app._scope_candidates(
+        [in_scope, other_host, other_scheme, non_http],
+        "https://authorized.test",
+    )
+
+    assert accepted == [in_scope]
+    assert rejected == [other_host, other_scheme, non_http]
+
+
+def test_rejected_candidate_warning_urls_redact_sensitive_query_values() -> None:
+    sys.modules.pop("app", None)
+    app = importlib.import_module("app")
+    rejected = [
+        RequestCandidate(method="GET", url="https://unrelated.test/api?page=1&token=secret-token"),
+        RequestCandidate(method="GET", url="http://authorized.test/api?debug=true&api_key=secret-key"),
+    ]
+
+    warning = app._rejected_candidates_warning(rejected)
+
+    assert "page=1" in warning
+    assert "debug=true" in warning
+    assert "secret-token" not in warning
+    assert "secret-key" not in warning
+    assert "token=%3Credacted%3E" in warning
+    assert "api_key=%3Credacted%3E" in warning

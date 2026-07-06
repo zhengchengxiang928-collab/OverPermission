@@ -234,7 +234,14 @@ def _candidate_inputs(
             else:
                 st.info("填写有效目标 URL 后才能启用同域发现。")
 
-    deduped = _dedupe_candidates(_merge_candidate_sources(candidates, st.session_state, target_url))
+    scoped_candidates, rejected_candidates = _scope_candidates(
+        _merge_candidate_sources(candidates, st.session_state, target_url),
+        target_url,
+    )
+    if rejected_candidates:
+        st.warning(_rejected_candidates_warning(rejected_candidates))
+
+    deduped = _dedupe_candidates(scoped_candidates)
     st.caption(f"当前候选接口：{len(deduped)} 个")
     return CandidateInputResult(deduped)
 
@@ -411,6 +418,42 @@ def _merge_candidate_sources(
     target_url: str,
 ) -> list[RequestCandidate]:
     return [*candidates, *_session_discovered_candidates(session_state, target_url)]
+
+
+def _scope_candidates(
+    candidates: list[RequestCandidate],
+    target_url: str,
+) -> tuple[list[RequestCandidate], list[RequestCandidate]]:
+    if not _is_valid_http_url(target_url):
+        return list(candidates), []
+
+    target = urlparse(target_url.strip())
+    accepted: list[RequestCandidate] = []
+    rejected: list[RequestCandidate] = []
+
+    for candidate in candidates:
+        parsed = urlparse(candidate.url.strip())
+        if (
+            parsed.scheme in {"http", "https"}
+            and parsed.netloc
+            and parsed.scheme == target.scheme
+            and parsed.netloc == target.netloc
+        ):
+            accepted.append(candidate)
+        else:
+            rejected.append(candidate)
+
+    return accepted, rejected
+
+
+def _rejected_candidates_warning(candidates: list[RequestCandidate], limit: int = 3) -> str:
+    samples = [_safe_ui_url(candidate.url) for candidate in candidates[:limit]]
+    suffix = ""
+    if samples:
+        suffix = " 示例：" + "；".join(samples)
+        if len(candidates) > limit:
+            suffix += "；..."
+    return f"已拒绝 {len(candidates)} 个不在目标同源范围内的候选接口。{suffix}"
 
 
 def _session_discovered_candidates(session_state: Any, target_url: str) -> list[RequestCandidate]:

@@ -40,6 +40,12 @@ def test_discover_from_html_requires_valid_http_same_origin_base() -> None:
     assert discover_from_html("file:///tmp/index.html", html) == []
 
 
+def test_discover_from_html_rejects_cross_scheme_same_netloc_url() -> None:
+    html = '<a href="http://example.test/api/me">x</a>'
+
+    assert discover_from_html("https://example.test/app", html) == []
+
+
 def test_discover_from_url_uses_fetcher_and_obeys_origin_limits_delay_and_dedup(monkeypatch) -> None:
     fetched: list[tuple[str, dict[str, str] | None, float]] = []
     sleeps: list[float] = []
@@ -164,3 +170,21 @@ def test_discover_from_url_rejects_invalid_start_url_before_fetching() -> None:
     assert discover_from_url("/local/path", fetcher=fetcher) == []
     assert discover_from_url("file:///tmp/index.html", fetcher=fetcher) == []
     assert fetched == []
+
+
+def test_discover_from_url_does_not_cross_scheme_for_same_netloc() -> None:
+    fetched: list[str] = []
+    pages = {
+        "https://example.test/app": """
+            <a href="http://example.test/docs">docs</a>
+            <script>fetch("http://example.test/api/me")</script>
+        """,
+        "http://example.test/docs": '<script>fetch("http://example.test/api/other")</script>',
+    }
+
+    def fetcher(url: str, headers: dict[str, str] | None, timeout_seconds: float) -> str:
+        fetched.append(url)
+        return pages[url]
+
+    assert discover_from_url("https://example.test/app", max_pages=5, delay_seconds=0, fetcher=fetcher) == []
+    assert fetched == ["https://example.test/app"]

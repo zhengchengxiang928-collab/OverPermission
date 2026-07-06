@@ -138,7 +138,7 @@ def _same_origin(base_url: str, url: str) -> bool:
         return False
     if not base.netloc or not other.netloc:
         return False
-    return base.netloc == other.netloc
+    return base.scheme == other.scheme and base.netloc == other.netloc
 
 
 def _valid_http_url(url: str) -> bool:
