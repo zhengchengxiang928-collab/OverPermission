@@ -10,6 +10,7 @@ from authz_tool.models import (
     ProgressEvent,
     ReportMetadata,
     RequestCandidate,
+    ResponseRecord,
     ResultStatus,
     ScanConfig,
     ScanResult,
@@ -19,6 +20,7 @@ from authz_tool.session_utils import (
     missing_required_roles,
     parse_header_lines,
     redact_headers,
+    role_label,
 )
 
 
@@ -49,6 +51,13 @@ def test_combined_uses_three_sessions():
         [account(AccountRole.PEER_A), account(AccountRole.PEER_B), account(AccountRole.HIGH_PRIV)],
     )
     assert missing == []
+
+
+def test_role_label_names_combined_low_peers():
+    assert role_label(AccountRole.PEER_A, TestMode.BOTH) == "low_peer_a"
+    assert role_label(AccountRole.PEER_B, TestMode.BOTH) == "low_peer_b"
+    assert role_label(AccountRole.HIGH_PRIV, TestMode.BOTH) == "high_priv"
+    assert role_label(AccountRole.PEER_A, TestMode.HORIZONTAL) == "peer_a"
 
 
 def test_parse_header_lines_accepts_cookie_and_authorization():
@@ -104,6 +113,40 @@ def test_account_session_headers_asdict_returns_plain_dict():
     serialized = asdict(account_session)
 
     assert serialized["headers"] == {"Cookie": "sid=secret"}
+    assert type(serialized["headers"]) is dict
+
+
+def test_request_candidate_headers_are_immutable_and_serializable():
+    headers = {"Authorization": "Bearer secret"}
+    candidate = RequestCandidate(
+        method="GET",
+        url="https://example.test/account",
+        headers=headers,
+    )
+
+    headers["Authorization"] = "Bearer changed"
+
+    assert candidate.headers["Authorization"] == "Bearer secret"
+    with pytest.raises(TypeError):
+        candidate.headers["Authorization"] = "Bearer changed"
+
+    serialized = asdict(candidate)
+    assert serialized["headers"] == {"Authorization": "Bearer secret"}
+    assert type(serialized["headers"]) is dict
+
+
+def test_response_record_headers_are_immutable_and_serializable():
+    headers = {"Set-Cookie": "sid=secret"}
+    response = ResponseRecord(status_code=200, headers=headers, text="ok")
+
+    headers["Set-Cookie"] = "sid=changed"
+
+    assert response.headers["Set-Cookie"] == "sid=secret"
+    with pytest.raises(TypeError):
+        response.headers["Set-Cookie"] = "sid=changed"
+
+    serialized = asdict(response)
+    assert serialized["headers"] == {"Set-Cookie": "sid=secret"}
     assert type(serialized["headers"]) is dict
 
 
