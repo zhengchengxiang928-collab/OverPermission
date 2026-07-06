@@ -64,8 +64,76 @@ def sample_result() -> ScanResult:
     )
 
 
+def sensitive_metadata() -> ReportMetadata:
+    metadata = sample_metadata()
+    return ReportMetadata(
+        title=metadata.title,
+        target=metadata.target,
+        tester=metadata.tester,
+        generated_at=metadata.generated_at,
+        mode=metadata.mode,
+        notes=(
+            "Authorization: Basic note-secret\n"
+            "Cookie: theme=leak\n"
+            "metadata password=notes-pw"
+        ),
+    )
+
+
+def sensitive_result() -> ScanResult:
+    candidate = RequestCandidate(
+        method="GET",
+        url=(
+            "https://example.test/api/users?"
+            "secret=query-secret&api_key=query-api-key&password=query-password&monkey=visible"
+        ),
+        name="Sensitive query check",
+        source="manual",
+    )
+    evidence = ComparisonEvidence(
+        baseline_role=AccountRole.PEER_A,
+        replay_role=AccountRole.PEER_B,
+        baseline_status=200,
+        replay_status=200,
+        similarity=0.96,
+        baseline_length=1024,
+        replay_length=998,
+        summary=(
+            "Proxy-Authorization: Basic proxy-secret; "
+            "Set-Cookie: auth=evidence-cookie; csrf=evidence-csrf"
+        ),
+    )
+    return ScanResult(
+        candidate=candidate,
+        status=ResultStatus.TESTED,
+        risk=RiskLevel.HIGH,
+        confidence=0.91,
+        evidence=[evidence],
+        recommendation="Rotate credential=recommendation-credential and sig=recommendation-sig.",
+        error="Replay failed with apikey=error-api-key and xsrf=error-xsrf.",
+        elapsed_ms=321,
+    )
+
+
 def assert_no_sensitive_values(blob: bytes) -> None:
-    for forbidden in (b"sid=secret", b"Bearer secret", b"token=secret"):
+    for forbidden in (
+        b"sid=secret",
+        b"Bearer secret",
+        b"token=secret",
+        b"note-secret",
+        b"theme=leak",
+        b"notes-pw",
+        b"query-secret",
+        b"query-api-key",
+        b"query-password",
+        b"proxy-secret",
+        b"evidence-cookie",
+        b"evidence-csrf",
+        b"recommendation-credential",
+        b"recommendation-sig",
+        b"error-api-key",
+        b"error-xsrf",
+    ):
         assert forbidden not in blob
 
 
@@ -103,6 +171,22 @@ def test_build_pdf_report_returns_pdf_bytes_without_sensitive_values():
 
     assert report.startswith(b"%PDF")
     assert_no_sensitive_values(report)
+    assert_no_sensitive_values(reportlab_pdf_stream_text(report))
+
+
+def test_reports_redact_sensitive_values_from_all_reported_text_paths():
+    reports = [
+        (build_excel_report([sensitive_result()], sensitive_metadata()), xlsx_docx_text),
+        (build_word_report([sensitive_result()], sensitive_metadata()), xlsx_docx_text),
+        (build_pdf_report([sensitive_result()], sensitive_metadata()), reportlab_pdf_stream_text),
+    ]
+
+    for report, extract_text in reports:
+        assert_no_sensitive_values(report)
+        text = extract_text(report)
+        assert_no_sensitive_values(text)
+        assert b"monkey=visible" in text
+        assert b"redacted" in text
 
 
 def test_build_pdf_report_includes_required_section_structure():

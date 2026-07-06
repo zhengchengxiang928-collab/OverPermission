@@ -5,6 +5,7 @@ from io import BytesIO
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from xml.sax.saxutils import escape
 
 import pandas as pd
 from docx import Document
@@ -26,24 +27,62 @@ from authz_tool.models import ReportMetadata, ScanResult
 
 
 SENSITIVE_KEYS = {
+    "api_key",
+    "apikey",
+    "auth",
     "authorization",
+    "credential",
+    "credentials",
     "cookie",
-    "set-cookie",
+    "csrf",
+    "key",
+    "password",
+    "passwd",
     "proxy-authorization",
+    "secret",
+    "set-cookie",
+    "sid",
+    "sig",
+    "signature",
     "session",
     "sessionid",
-    "sid",
     "token",
     "access_token",
     "refresh_token",
     "id_token",
     "jwt",
+    "xsrf",
 }
 
 
+SENSITIVE_KEY_PARTS = {
+    "auth",
+    "authorization",
+    "cookie",
+    "credential",
+    "credentials",
+    "csrf",
+    "jwt",
+    "passwd",
+    "password",
+    "secret",
+    "session",
+    "sessionid",
+    "sid",
+    "sig",
+    "signature",
+    "token",
+    "xsrf",
+}
+
+
+SENSITIVE_HEADER_PATTERN = re.compile(
+    r"(?i)\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\s*:\s*"
+    r".*?(?=(?:[;\r\n]\s*(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie)\s*:)|[\r\n]|$)"
+)
+SENSITIVE_KEY_VALUE_PATTERN = re.compile(r"(?i)\b([A-Za-z][A-Za-z0-9_-]*)=([^;\s&]+)")
 SENSITIVE_TEXT_PATTERNS = (
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"),
-    re.compile(r"(?i)\b(sid|sessionid|session|token|access_token|refresh_token|id_token|jwt)=([^;\s&]+)"),
 )
 
 
@@ -171,7 +210,7 @@ def build_pdf_report(results: list[ScanResult], metadata: ReportMetadata) -> byt
     styles = getSampleStyleSheet()
     story: list[Any] = []
 
-    story.append(Paragraph(_safe_text(metadata.title), styles["Title"]))
+    story.append(Paragraph(_pdf_text(metadata.title), styles["Title"]))
     story.append(Spacer(1, 0.15 * inch))
     story.append(Paragraph("Test Overview", styles["Heading1"]))
     story.append(_pdf_table(["Field", "Value"], _summary_rows(results, metadata), styles))
@@ -393,10 +432,10 @@ def _pdf_table(
     styles: Any,
     col_widths: list[float] | None = None,
 ) -> Table:
-    data = [[Paragraph(_safe_text(header), styles["BodyText"]) for header in headers]]
+    data = [[Paragraph(_pdf_text(header), styles["BodyText"]) for header in headers]]
     normalized_rows = rows or [["N/A"] * len(headers)]
     for row in normalized_rows:
-        data.append([Paragraph(_safe_text(str(value)), styles["BodyText"]) for value in row])
+        data.append([Paragraph(_pdf_text(value), styles["BodyText"]) for value in row])
 
     table = Table(data, colWidths=col_widths, repeatRows=1)
     table.setStyle(
@@ -445,16 +484,45 @@ def _safe_url(url: str) -> str:
 
     query = []
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
-        safe_value = "<redacted>" if key.lower() in SENSITIVE_KEYS else value
+        safe_value = "<redacted>" if _is_sensitive_key(key) else value
         query.append((key, safe_value))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 def _safe_text(value: Any) -> str:
     text = "" if value is None else str(value)
+    text = SENSITIVE_HEADER_PATTERN.sub(_redacted_header_match, text)
+    text = SENSITIVE_KEY_VALUE_PATTERN.sub(_redacted_key_value_match, text)
     for pattern in SENSITIVE_TEXT_PATTERNS:
         text = pattern.sub(_redacted_match, text)
     return text
+
+
+def _pdf_text(value: Any) -> str:
+    return escape(_safe_text(value))
+
+
+def _is_sensitive_key(key: str) -> bool:
+    normalized = key.strip().lower()
+    compact = re.sub(r"[^a-z0-9]+", "", normalized)
+    if normalized in SENSITIVE_KEYS or compact in SENSITIVE_KEYS:
+        return True
+
+    parts = [part for part in re.split(r"[^a-z0-9]+", normalized) if part]
+    if any(part in SENSITIVE_KEY_PARTS for part in parts):
+        return True
+    return "api" in parts and "key" in parts
+
+
+def _redacted_header_match(match: re.Match[str]) -> str:
+    return f"{match.group(1)}: <redacted>"
+
+
+def _redacted_key_value_match(match: re.Match[str]) -> str:
+    key = match.group(1)
+    if _is_sensitive_key(key):
+        return f"{key}=<redacted>"
+    return match.group(0)
 
 
 def _redacted_match(match: re.Match[str]) -> str:
