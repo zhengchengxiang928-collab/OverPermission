@@ -16,11 +16,27 @@ VOLATILE_KEYS = {
     "created_at",
     "timestamp",
     "time",
-    "date",
 }
 SUCCESS_CODES = {200, 201, 202, 203, 204, 206}
 
-_OBJECT_ID_QUERY_KEYS = {"id", "userid", "uid", "orderid", "accountid"}
+_IDENTITY_KEYS = {
+    "id",
+    "userid",
+    "uid",
+    "orderid",
+    "accountid",
+    "user_id",
+    "order_id",
+    "account_id",
+}
+_OBJECT_ID_QUERY_KEYS = _IDENTITY_KEYS
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{12}$"
+)
 _LONG_NUMBER_RE = re.compile(r"\b\d{10,}\b")
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -41,7 +57,11 @@ def similarity_score(left: str, right: str) -> float:
     normalized_right = normalize_body(right)
     if not normalized_left and not normalized_right:
         return 1.0
-    return SequenceMatcher(None, normalized_left, normalized_right).ratio()
+
+    similarity = SequenceMatcher(None, normalized_left, normalized_right).ratio()
+    if _has_different_identity_values(left, right):
+        return min(similarity, 0.69)
+    return similarity
 
 
 def classify_similarity(
@@ -69,16 +89,44 @@ def _strip_volatile_keys(value: Any) -> Any:
         return {
             key: _strip_volatile_keys(child)
             for key, child in value.items()
-            if key not in VOLATILE_KEYS
+            if key.lower() not in VOLATILE_KEYS
         }
     if isinstance(value, list):
         return [_strip_volatile_keys(item) for item in value]
     return value
 
 
+def _has_different_identity_values(left: str, right: str) -> bool:
+    try:
+        left_json = json.loads(left)
+        right_json = json.loads(right)
+    except json.JSONDecodeError:
+        return False
+
+    if not isinstance(left_json, dict) or not isinstance(right_json, dict):
+        return False
+
+    left_values = _identity_values(left_json)
+    right_values = _identity_values(right_json)
+    shared_keys = left_values.keys() & right_values.keys()
+    return any(left_values[key] != right_values[key] for key in shared_keys)
+
+
+def _identity_values(value: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key.lower(): child
+        for key, child in value.items()
+        if key.lower() in _IDENTITY_KEYS
+    }
+
+
 def _looks_object_specific(url: str) -> bool:
     parsed = urlparse(url)
-    if any(segment.isdigit() for segment in parsed.path.split("/") if segment):
+    if any(
+        segment.isdigit() or _UUID_RE.fullmatch(segment)
+        for segment in parsed.path.split("/")
+        if segment
+    ):
         return True
 
     query = parse_qs(parsed.query, keep_blank_values=True)
