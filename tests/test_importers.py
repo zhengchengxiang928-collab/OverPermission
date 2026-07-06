@@ -1,0 +1,43 @@
+import json
+
+from authz_tool.importers import import_csv, import_har, import_json, import_manual
+
+
+def test_import_manual_defaults_to_get():
+    candidates = import_manual("https://example.test/api/user/1\nPOST https://example.test/api/search")
+    assert [(c.method, c.url, c.source) for c in candidates] == [
+        ("GET", "https://example.test/api/user/1", "manual"),
+        ("POST", "https://example.test/api/search", "manual"),
+    ]
+
+
+def test_import_json_accepts_request_objects():
+    raw = json.dumps([
+        {"method": "GET", "url": "https://example.test/api/me", "headers": {"Accept": "application/json"}},
+        {"url": "https://example.test/api/orders"},
+    ])
+    candidates = import_json(raw)
+    assert candidates[0].method == "GET"
+    assert candidates[0].headers["Accept"] == "application/json"
+    assert candidates[1].method == "GET"
+
+
+def test_import_csv_reads_optional_replay_allowed():
+    raw = "method,url,name,source,replay_allowed\nGET,https://example.test/api/me,Me,burp,false\nPOST,https://example.test/api/search,Search,burp,true\n"
+    candidates = import_csv(raw)
+    assert candidates[0].name == "Me"
+    assert candidates[0].replay_allowed is False
+    assert candidates[1].replay_allowed is True
+
+
+def test_import_har_filters_to_same_origin():
+    raw = json.dumps({
+        "log": {
+            "entries": [
+                {"request": {"method": "GET", "url": "https://example.test/api/me", "headers": []}},
+                {"request": {"method": "GET", "url": "https://other.test/api/me", "headers": []}},
+            ]
+        }
+    })
+    candidates = import_har(raw, base_url="https://example.test")
+    assert [c.url for c in candidates] == ["https://example.test/api/me"]
