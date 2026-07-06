@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
 from io import BytesIO
+import re
+import zlib
 from zipfile import ZipFile
 
 from authz_tool.models import (
@@ -71,6 +74,14 @@ def xlsx_docx_text(blob: bytes) -> bytes:
         return b"\n".join(archive.read(name) for name in archive.namelist())
 
 
+def reportlab_pdf_stream_text(blob: bytes) -> bytes:
+    streams = []
+    for match in re.finditer(rb"stream\n(.*?)endstream", blob, re.S):
+        encoded_stream = match.group(1).strip()
+        streams.append(zlib.decompress(base64.a85decode(encoded_stream, adobe=True)))
+    return b"\n".join(streams)
+
+
 def test_build_excel_report_returns_xlsx_bytes_without_sensitive_values():
     report = build_excel_report([sample_result()], sample_metadata())
 
@@ -92,3 +103,16 @@ def test_build_pdf_report_returns_pdf_bytes_without_sensitive_values():
 
     assert report.startswith(b"%PDF")
     assert_no_sensitive_values(report)
+
+
+def test_build_pdf_report_includes_required_section_structure():
+    report = build_pdf_report([sample_result()], sample_metadata())
+    text = reportlab_pdf_stream_text(report)
+
+    assert b"Test Overview" in text
+    assert b"Scope and Authorization Assumptions" in text
+    assert b"authorized account sessions" in text
+    assert b"declared target" in text
+    assert b"credential-bearing headers and bodies" in text
+    assert text.index(b"Test Overview") < text.index(b"Scope and Authorization Assumptions")
+    assert text.index(b"Scope and Authorization Assumptions") < text.index(b"Results")

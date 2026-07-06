@@ -103,11 +103,7 @@ def build_word_report(results: list[ScanResult], metadata: ReportMetadata) -> by
     overview_table._tbl.remove(overview_table.rows[0]._tr)
 
     document.add_heading("Scope and Authorization Assumptions", level=1)
-    document.add_paragraph(
-        "Testing was performed against the declared target using authorized "
-        "account sessions. Reported evidence is summarized and excludes raw "
-        "credential-bearing headers and bodies."
-    )
+    document.add_paragraph(_scope_authorization_text())
 
     document.add_heading("Results", level=1)
     _add_word_table(
@@ -179,6 +175,10 @@ def build_pdf_report(results: list[ScanResult], metadata: ReportMetadata) -> byt
     story.append(Spacer(1, 0.15 * inch))
     story.append(Paragraph("Test Overview", styles["Heading1"]))
     story.append(_pdf_table(["Field", "Value"], _summary_rows(results, metadata), styles))
+    story.append(Spacer(1, 0.12 * inch))
+
+    story.append(Paragraph("Scope and Authorization Assumptions", styles["Heading1"]))
+    story.append(Paragraph(_scope_authorization_text(), styles["BodyText"]))
     story.append(Spacer(1, 0.12 * inch))
 
     story.append(Paragraph("Results", styles["Heading1"]))
@@ -351,6 +351,14 @@ def _methodology_rows(metadata: ReportMetadata) -> list[dict[str, str]]:
             ),
         },
     ]
+
+
+def _scope_authorization_text() -> str:
+    return (
+        "Testing was performed against the declared target using authorized "
+        "account sessions. Reported evidence is summarized and excludes raw "
+        "credential-bearing headers and bodies."
+    )
 
 
 def _recommendation_lines(results: list[ScanResult]) -> list[str]:
