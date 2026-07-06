@@ -76,22 +76,39 @@ def import_csv(raw: str) -> list[RequestCandidate]:
 
 def import_har(raw: str, base_url: str | None = None) -> list[RequestCandidate]:
     data = json.loads(raw)
-    entries = data.get("log", {}).get("entries", [])
+    if not isinstance(data, dict):
+        raise ValueError("HAR importer expects an object")
+
+    log = data.get("log", {})
+    if not isinstance(log, dict):
+        raise ValueError("HAR importer expects log to be an object")
+
+    entries = log.get("entries", [])
+    if not isinstance(entries, list):
+        raise ValueError("HAR importer expects entries to be a list")
+
     candidates: list[RequestCandidate] = []
 
     for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+
         request = entry.get("request", {})
+        if not isinstance(request, dict):
+            continue
+
         url = request.get("url")
         if not url or not _same_origin(str(url), base_url):
             continue
 
         post_data = request.get("postData") or {}
+        body = post_data.get("text") if isinstance(post_data, dict) else None
         candidates.append(
             RequestCandidate(
                 method=_method(request.get("method")),
                 url=str(url),
                 headers=_har_headers(request.get("headers", [])),
-                body=post_data.get("text"),
+                body=body,
                 source="har",
                 replay_allowed=False,
             )

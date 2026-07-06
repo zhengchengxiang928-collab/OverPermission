@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from authz_tool.importers import import_csv, import_har, import_json, import_manual
 
 
@@ -54,3 +56,36 @@ def test_import_har_excludes_cross_scheme_same_host():
     })
     candidates = import_har(raw, base_url="https://example.test")
     assert [c.url for c in candidates] == ["https://example.test/api/me"]
+
+
+def test_import_har_rejects_non_object_top_level():
+    with pytest.raises(ValueError, match="HAR"):
+        import_har("[]")
+
+
+def test_import_har_rejects_non_list_entries():
+    raw = json.dumps({"log": {"entries": "bad"}})
+    with pytest.raises(ValueError, match="HAR"):
+        import_har(raw)
+
+
+def test_import_har_skips_malformed_entries():
+    raw = json.dumps({
+        "log": {
+            "entries": [
+                "bad",
+                {"request": "bad"},
+                {
+                    "request": {
+                        "method": "POST",
+                        "url": "https://example.test/api/search",
+                        "headers": [],
+                        "postData": "bad",
+                    }
+                },
+            ]
+        }
+    })
+    candidates = import_har(raw, base_url="https://example.test")
+    assert len(candidates) == 1
+    assert candidates[0].body is None
