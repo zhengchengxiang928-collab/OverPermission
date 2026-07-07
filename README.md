@@ -12,7 +12,15 @@
 
 ## 运行方式
 
-`streamlit run app.py` 是 UI 任务创建 `app.py` 后的最终启动命令；Task 1 仅完成项目脚手架和依赖配置。
+推荐直接运行启动脚本：
+
+```powershell
+.\start.bat
+```
+
+脚本会自动创建 `.venv`、安装依赖并启动 Web 页面。
+
+如需手动启动，可使用：
 
 ```powershell
 python -m venv .venv

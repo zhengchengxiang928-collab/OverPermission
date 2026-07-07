@@ -1,3 +1,8 @@
 # Local Codex Memory Hub state
 .codex-memory/
 .worktrees/
+
+# Local Python/runtime state
+.venv/
+__pycache__/
+*.egg-info/
