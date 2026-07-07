@@ -22,7 +22,7 @@ from authz_tool.models import (
 )
 from authz_tool.reporting import build_excel_report, build_pdf_report, build_word_report
 from authz_tool.scanner import Scanner
-from authz_tool.session_utils import missing_required_roles, parse_header_lines, redact_headers, role_label
+from authz_tool.session_utils import missing_required_roles, parse_header_lines, redact_headers
 
 
 MODE_OPTIONS = {
@@ -32,18 +32,37 @@ MODE_OPTIONS = {
 }
 ROLE_INPUTS = {
     TestMode.HORIZONTAL: (
-        ("peer_a", AccountRole.PEER_A),
-        ("peer_b", AccountRole.PEER_B),
+        ("同权限账号A", AccountRole.PEER_A),
+        ("同权限账号B", AccountRole.PEER_B),
     ),
     TestMode.VERTICAL: (
-        ("low_priv", AccountRole.LOW_PRIV),
-        ("high_priv", AccountRole.HIGH_PRIV),
+        ("低权限账号", AccountRole.LOW_PRIV),
+        ("高权限账号", AccountRole.HIGH_PRIV),
     ),
     TestMode.BOTH: (
-        ("low_peer_a", AccountRole.PEER_A),
-        ("low_peer_b", AccountRole.PEER_B),
-        ("high_priv", AccountRole.HIGH_PRIV),
+        ("低权限账号A", AccountRole.PEER_A),
+        ("低权限账号B", AccountRole.PEER_B),
+        ("高权限账号", AccountRole.HIGH_PRIV),
     ),
+}
+STATUS_LABELS = {
+    "pending": "待处理",
+    "running": "运行中",
+    "tested": "已测试",
+    "skipped": "已跳过",
+    "error": "错误",
+}
+RISK_LABELS = {
+    "High": "高",
+    "Medium": "中",
+    "Low": "低",
+    "Info": "信息",
+}
+ROLE_LABELS = {
+    AccountRole.PEER_A.value: "账号A",
+    AccountRole.PEER_B.value: "账号B",
+    AccountRole.LOW_PRIV.value: "低权限账号",
+    AccountRole.HIGH_PRIV.value: "高权限账号",
 }
 UI_SENSITIVE_KEYS = {
     "api_key",
@@ -96,7 +115,7 @@ def main() -> None:
     st.title("自动化越权渗透测试工具")
     st.warning("授权测试提醒：仅在明确授权的目标、账号和接口范围内测试；默认跳过 POST/PUT/PATCH/DELETE 等状态变更请求。")
 
-    target_url = st.text_input("目标登录页面或 Base URL", placeholder="https://example.com/login")
+    target_url = st.text_input("目标登录页面或基础地址", placeholder="https://example.com/login")
     mode_label = st.radio("选择模式", list(MODE_OPTIONS), horizontal=True)
     mode = MODE_OPTIONS[mode_label]
 
@@ -106,7 +125,7 @@ def main() -> None:
     )
     timeout_seconds = st.number_input("请求超时（秒）", min_value=1.0, max_value=60.0, value=10.0, step=1.0)
 
-    st.subheader("账号 Cookie/Header")
+    st.subheader("账号会话信息（Cookie 或 Header）")
     account_result = _account_inputs(mode)
 
     st.subheader("接口来源")
@@ -145,10 +164,10 @@ class CandidateInputResult:
 def _account_inputs(mode: TestMode) -> AccountInputResult:
     accounts: list[AccountSession] = []
     for display_label, role in ROLE_INPUTS[mode]:
-        with st.expander(f"{display_label} Cookie/Header", expanded=True):
+        with st.expander(f"{display_label} 会话信息（Cookie 或 Header）", expanded=True):
             enabled = st.checkbox(f"启用 {display_label}", value=True, key=f"{mode.value}_{display_label}_enabled")
             raw_headers = st.text_area(
-                f"{display_label} Headers",
+                f"{display_label} 请求头",
                 placeholder="Cookie: sid=...\nAuthorization: Bearer ...",
                 height=110,
                 key=f"{mode.value}_{display_label}_headers",
@@ -156,11 +175,11 @@ def _account_inputs(mode: TestMode) -> AccountInputResult:
             try:
                 headers = parse_header_lines(raw_headers)
                 if headers:
-                    st.caption(f"已读取 Header：{', '.join(redact_headers(headers).keys())}")
+                    st.caption(f"已读取请求头：{', '.join(redact_headers(headers).keys())}")
                 if enabled and headers:
                     accounts.append(AccountSession(label=display_label, role=role, headers=headers, enabled=True))
             except ValueError as exc:
-                st.error(f"{display_label} Header 格式错误：{exc}")
+                st.error(f"{display_label} 请求头格式错误：{exc}")
     return AccountInputResult(accounts)
 
 
@@ -172,7 +191,7 @@ def _candidate_inputs(
     candidates: list[RequestCandidate] = []
 
     uploads = st.file_uploader(
-        "上传 HAR / JSON / CSV",
+        "上传接口文件（HAR / JSON / CSV）",
         type=["har", "json", "csv"],
         accept_multiple_files=True,
     )
@@ -232,7 +251,7 @@ def _candidate_inputs(
                 if discovered_count:
                     st.caption(f"已保存同域发现候选：{discovered_count} 个。")
             else:
-                st.info("填写有效目标 URL 后才能启用同域发现。")
+                st.info("填写有效目标地址后才能启用同域发现。")
 
     scoped_candidates, rejected_candidates = _scope_candidates(
         _merge_candidate_sources(candidates, st.session_state, target_url),
@@ -265,12 +284,12 @@ def _validate_inputs(
 ) -> list[str]:
     problems: list[str] = []
     if not _is_valid_http_url(target_url):
-        problems.append("目标登录页面或 Base URL 必须以 http:// 或 https:// 开头，并包含有效域名。")
+        problems.append("目标登录页面或基础地址必须以 http:// 或 https:// 开头，并包含有效域名。")
 
     missing_roles = missing_required_roles(mode, accounts)
     if missing_roles:
-        labels = ", ".join(role_label(role, mode) for role in missing_roles)
-        problems.append(f"缺少必需账号：{labels}。请为这些账号填写 Cookie/Header。")
+        labels = ", ".join(_role_input_label(role, mode) for role in missing_roles)
+        problems.append(f"缺少必需账号：{labels}。请为这些账号填写 Cookie 或 Header 请求头。")
 
     if not candidates:
         problems.append("请至少提供一个接口候选：上传文件、填写手工清单，或启用同域发现。")
@@ -303,7 +322,7 @@ def _run_scan(
         fraction = event.completed / event.total if event.total else 1
         progress_bar.progress(min(1.0, fraction))
         eta_text.text(
-            f"进度 {event.completed}/{event.total}，已用 {event.elapsed_seconds:.1f}s，ETA {event.eta_seconds:.1f}s"
+            f"进度 {event.completed}/{event.total}，已用 {event.elapsed_seconds:.1f}s，预计剩余 {event.eta_seconds:.1f}s"
         )
         results_box.dataframe(_result_rows(results), use_container_width=True)
 
@@ -343,7 +362,7 @@ def _selected_result_index(rows: list[dict[str, Any]]) -> int | None:
 
     if not rows:
         return None
-    labels = [f"{row['ID']} {row['Method']} {row['URL']}" for row in rows]
+    labels = [f"{row['编号']} {row['请求方法']} {row['接口地址']}" for row in rows]
     label = st.selectbox("选择/查看详情", labels)
     return labels.index(label)
 
@@ -353,7 +372,7 @@ def _render_downloads(results: list[ScanResult], target_url: str, mode: TestMode
     metadata = ReportMetadata(
         title="授权越权测试报告",
         target=target_url,
-        tester="本地 Streamlit UI",
+        tester="本地页面",
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         mode=mode,
         notes="授权范围内本地测试；报告不包含原始 Cookie 或 Authorization。",
@@ -387,13 +406,13 @@ def _result_rows(results: list[ScanResult]) -> list[dict[str, Any]]:
     for index, result in enumerate(results, start=1):
         rows.append(
             {
-                "ID": f"AUTHZ-{index:03d}",
-                "Method": result.candidate.method.upper(),
-                "URL": _safe_ui_url(result.candidate.url),
-                "Status": _value(result.status),
-                "Risk": _value(result.risk),
-                "Confidence": f"{result.confidence:.0%}" if result.confidence <= 1 else f"{result.confidence:.2f}",
-                "Elapsed(ms)": result.elapsed_ms,
+                "编号": f"AUTHZ-{index:03d}",
+                "请求方法": result.candidate.method.upper(),
+                "接口地址": _safe_ui_url(result.candidate.url),
+                "状态": _status_label(result.status),
+                "风险等级": _risk_label(result.risk),
+                "置信度": _confidence_label(result.confidence),
+                "耗时(ms)": result.elapsed_ms,
             }
         )
     return rows
@@ -401,14 +420,26 @@ def _result_rows(results: list[ScanResult]) -> list[dict[str, Any]]:
 
 def _safe_result_detail(result: ScanResult) -> dict[str, Any]:
     return {
-        "method": result.candidate.method.upper(),
-        "url": _safe_ui_url(result.candidate.url),
-        "status": _value(result.status),
-        "risk": _value(result.risk),
-        "confidence": f"{result.confidence:.0%}" if result.confidence <= 1 else f"{result.confidence:.2f}",
-        "evidence": [_safe_ui_text(evidence.summary) for evidence in result.evidence],
-        "recommendation": _safe_ui_text(result.recommendation),
-        "error": _safe_ui_text(result.error),
+        "请求方法": result.candidate.method.upper(),
+        "接口地址": _safe_ui_url(result.candidate.url),
+        "状态": _status_label(result.status),
+        "风险等级": _risk_label(result.risk),
+        "置信度": _confidence_label(result.confidence),
+        "证据摘要": [
+            {
+                "基准账号": _role_label(evidence.baseline_role),
+                "重放账号": _role_label(evidence.replay_role),
+                "基准状态码": evidence.baseline_status,
+                "重放状态码": evidence.replay_status,
+                "相似度": f"{evidence.similarity:.0%}",
+                "基准响应长度": evidence.baseline_length,
+                "重放响应长度": evidence.replay_length,
+                "摘要": _safe_ui_text(evidence.summary),
+            }
+            for evidence in result.evidence
+        ],
+        "修复建议": _safe_ui_text(result.recommendation),
+        "错误信息": _safe_ui_text(result.error),
     }
 
 
@@ -533,6 +564,32 @@ def _redacted_ui_key_value(match: re.Match[str]) -> str:
 
 def _value(value: Any) -> str:
     return str(getattr(value, "value", value))
+
+
+def _status_label(value: Any) -> str:
+    raw = _value(value)
+    return STATUS_LABELS.get(raw, raw)
+
+
+def _risk_label(value: Any) -> str:
+    raw = _value(value)
+    return RISK_LABELS.get(raw, raw)
+
+
+def _role_label(value: Any) -> str:
+    raw = _value(value)
+    return ROLE_LABELS.get(raw, raw)
+
+
+def _role_input_label(role: AccountRole, mode: TestMode) -> str:
+    for label, configured_role in ROLE_INPUTS[mode]:
+        if configured_role == role:
+            return label
+    return _role_label(role)
+
+
+def _confidence_label(confidence: float) -> str:
+    return f"{confidence:.0%}" if confidence <= 1 else f"{confidence:.2f}"
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import importlib
 import sys
 
 from authz_tool.scanner import Scanner
-from authz_tool.models import ComparisonEvidence, AccountRole, RequestCandidate, ResultStatus, ScanResult
+from authz_tool.models import ComparisonEvidence, AccountRole, RequestCandidate, ResultStatus, ScanResult, TestMode
 
 
 def test_app_import_exposes_main_without_auto_running_scan(monkeypatch) -> None:
@@ -30,6 +30,24 @@ def test_candidates_for_scan_respects_ui_replay_checkbox() -> None:
 
     assert blocked_candidates[0].replay_allowed is False
     assert allowed_candidates[0].replay_allowed is True
+
+
+def test_missing_account_message_uses_chinese_role_labels() -> None:
+    sys.modules.pop("app", None)
+    app = importlib.import_module("app")
+
+    problems = app._validate_inputs(
+        "https://example.test",
+        TestMode.BOTH,
+        [],
+        [RequestCandidate(method="GET", url="https://example.test/api/me")],
+    )
+
+    assert "低权限账号A" in problems[0]
+    assert "低权限账号B" in problems[0]
+    assert "高权限账号" in problems[0]
+    assert "peer_a" not in problems[0]
+    assert "high_priv" not in problems[0]
 
 
 def test_safe_ui_text_redacts_sensitive_values() -> None:
@@ -102,12 +120,14 @@ def test_result_rows_and_details_use_safe_ui_values() -> None:
     rows = app._result_rows([result])
     details = app._safe_result_detail(result)
 
-    assert "page=1" in rows[0]["URL"]
-    assert "url-secret" not in rows[0]["URL"]
-    assert "url-secret" not in details["url"]
-    assert "evidence-secret" not in str(details["evidence"])
-    assert "recommendation-secret" not in details["recommendation"]
-    assert "error-secret" not in details["error"]
+    assert rows[0]["编号"] == "AUTHZ-001"
+    assert rows[0]["状态"] == "错误"
+    assert "page=1" in rows[0]["接口地址"]
+    assert "url-secret" not in rows[0]["接口地址"]
+    assert "url-secret" not in details["接口地址"]
+    assert "evidence-secret" not in str(details["证据摘要"])
+    assert "recommendation-secret" not in details["修复建议"]
+    assert "error-secret" not in details["错误信息"]
 
 
 def test_candidate_sources_merge_discovery_for_current_target_from_session_state() -> None:
